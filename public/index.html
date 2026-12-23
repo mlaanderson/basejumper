@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BaseJumper API</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --background: #f7f8fa;
+      --surface: #ffffff;
+      --text: #20242a;
+      --muted: #626a73;
+      --border: #d8dee4;
+      --code: #f0f2f4;
+      --link: #0969da;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0d1117;
+        --surface: #161b22;
+        --text: #e6edf3;
+        --muted: #9da7b3;
+        --border: #30363d;
+        --code: #21262d;
+        --link: #58a6ff;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--background);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.6;
+    }
+    main {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 2rem;
+      background: var(--surface);
+      min-height: 100vh;
+    }
+    h1, h2, h3 { line-height: 1.25; margin-top: 1.5em; }
+    h1 { margin-top: 0; }
+    a { color: var(--link); }
+    code {
+      padding: 0.15em 0.35em;
+      background: var(--code);
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.9em;
+    }
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      background: var(--code);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+    pre code { padding: 0; background: none; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 0.55rem 0.75rem;
+      text-align: left;
+    }
+    th { background: var(--code); }
+  </style>
+  <script type="module">
+    import BaseJumper from '/basejumper.js';
+    window.BaseJumper = BaseJumper;
+  </script>
+</head>
+<body>
+  <main>
+<h1>BaseJumper</h1>
+<p>BaseJumper is a WebSocket-backed JSON database service for browsers.</p>
+<h2>Browser module</h2>
+<p>Load the client as an ES module:</p>
+<pre><code class="language-html">&lt;script type=&quot;module&quot;&gt;
+import BaseJumper from &quot;/basejumper.js&quot;;
+
+const db = new BaseJumper();
+await db.connect();
+&lt;/script&gt;
+</code></pre>
+<p><code>BaseJumper</code> accepts an optional WebSocket URL. If omitted, it derives <code>ws://</code> or
+<code>wss://</code> from <code>window.location.host</code> and the current page protocol.</p>
+<pre><code class="language-js">const db = new BaseJumper(&quot;ws://localhost:8080&quot;);
+</code></pre>
+<h2>Paths</h2>
+<p>Database paths identify a location in the JSON document. They may use:</p>
+<ul>
+<li>Slash notation: <code>&quot;users/alice&quot;</code></li>
+<li>Dot notation: <code>&quot;users.alice&quot;</code></li>
+<li>URL-style slash notation: <code>&quot;/users/alice&quot;</code></li>
+<li>Array indexes: <code>&quot;users[0].name&quot;</code></li>
+</ul>
+<p>An empty path or <code>&quot;/&quot;</code> refers to the root document.</p>
+<p>The <code>#security</code> top-level section is reserved and protected. It cannot be read,
+written, removed, or subscribed to through the database API. Root reads redact
+this section. Authentication is required for database operations. Non-admin
+users may read and write paths, while only admins may replace or clear the root;
+root changes preserve <code>#security</code>.</p>
+<p>Store users in <code>#security.users</code> with a username, a 16-byte-or-longer salt
+encoded as hexadecimal, a 64-byte scrypt password hash encoded as hexadecimal,
+and an optional <code>admin: true</code> flag. Derive each hash with Node.js <code>scrypt</code>
+using the password and decoded-hex salt. The <code>#security</code> section must be
+provisioned outside the database API.</p>
+<h2>Storage providers</h2>
+<p><code>FileStorage</code> stores the JSON document in a file. <code>SqliteStorage</code> stores that
+same document in a SQLite database using Node.js&#39;s built-in <code>node:sqlite</code>
+module (Node.js 22.5 or newer):</p>
+<pre><code class="language-js">import { SqliteStorage } from &quot;./dist/storage/sqlitestorage.js&quot;;
+import { BaseJumper } from &quot;./dist/index.js&quot;;
+
+const storage = new SqliteStorage(&quot;./data/basejumper.sqlite&quot;);
+const database = new BaseJumper(&quot;.&quot;, storage);
+</code></pre>
+<p>The SQLite provider implements the same storage and authentication behavior as
+<code>FileStorage</code>. Call <code>storage.close()</code> when shutting down the application.</p>
+<h2>Server startup</h2>
+<p>Run the server with the default command:</p>
+<pre><code class="language-sh">npm start
+</code></pre>
+<p>To create an admin user in the server&#39;s <code>.data.sqlite</code> database and exit,
+provide a username and password:</p>
+<pre><code class="language-sh">npm run build
+npm run create-user -- admin@example.org --password &quot;&lt;password&gt;&quot;
+</code></pre>
+<p>Alternatively, set <code>BASEJUMPER_ADMIN_PASSWORD</code> instead of passing the password
+as a command-line argument. The command fails if that username already exists.</p>
+<h2>API</h2>
+<h3><code>new BaseJumper(url?)</code></h3>
+<p>Creates a browser client.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>url</code></td>
+<td><code>string</code></td>
+<td>Optional WebSocket URL</td>
+</tr>
+</tbody></table>
+<h3><code>connect()</code></h3>
+<p>Opens the WebSocket connection.</p>
+<pre><code class="language-js">await db.connect();
+</code></pre>
+<p>Returns <code>Promise&lt;BaseJumper&gt;</code>.</p>
+<h3><code>login(username, password)</code></h3>
+<p>Authenticates this WebSocket connection. Password verification uses scrypt
+against the user record in <code>#security.users</code>.</p>
+<pre><code class="language-js">const user = await db.login(&quot;michael&quot;, password);
+console.log(user.admin);
+</code></pre>
+<p>Returns <code>Promise&lt;{ username: string, admin: boolean }&gt;</code>. All data operations
+require a successful login. Use <code>wss://</code> in production so credentials are
+encrypted in transit.</p>
+<h3><code>logout()</code></h3>
+<p>Logs out this connection and removes its subscriptions. Subsequent data
+operations require logging in again.</p>
+<pre><code class="language-js">await db.logout();
+</code></pre>
+<h3><code>changePassword(currentPassword, newPassword)</code></h3>
+<p>Changes the authenticated user&#39;s password after verifying the current one.
+The new password must not be empty.</p>
+<pre><code class="language-js">await db.changePassword(currentPassword, newPassword);
+</code></pre>
+<p>Returns <code>Promise&lt;boolean&gt;</code> resolving to <code>true</code> after the scrypt hash and salt
+are updated. The current login remains active.</p>
+<h3><code>createUser(username, password, admin?)</code></h3>
+<p>Creates a user in the protected <code>#security.users</code> list. Only an authenticated
+admin may create users. The password must not be empty and is stored as a
+salted scrypt hash. The optional <code>admin</code> argument defaults to <code>false</code>.</p>
+<pre><code class="language-js">const user = await db.createUser(&quot;new-user&quot;, password);
+await db.createUser(&quot;another-admin&quot;, anotherPassword, true);
+</code></pre>
+<p>Returns <code>Promise&lt;{ username: string, admin: boolean }&gt;</code> for the created user.
+An existing username is rejected.</p>
+<h3><code>get(key)</code></h3>
+<p>Reads a value at <code>key</code>.</p>
+<pre><code class="language-js">const profile = await db.get(&quot;users/alice&quot;);
+</code></pre>
+<p>Returns <code>Promise&lt;unknown&gt;</code>. Missing values resolve to <code>null</code>.</p>
+<h3><code>set(key, value)</code></h3>
+<p>Writes a JSON-compatible value at <code>key</code>.</p>
+<pre><code class="language-js">await db.set(&quot;users/alice/name&quot;, &quot;Alice&quot;);
+await db.set(&quot;users/alice/preferences&quot;, {
+  theme: &quot;dark&quot;,
+});
+</code></pre>
+<p>Returns <code>Promise&lt;unknown&gt;</code> with the acknowledged value.</p>
+<h3><code>remove(key)</code></h3>
+<p>Removes the value at <code>key</code>.</p>
+<pre><code class="language-js">await db.remove(&quot;users/alice/preferences/theme&quot;);
+</code></pre>
+<p>Returns <code>Promise&lt;unknown&gt;</code> after the server acknowledges the operation.</p>
+<h3><code>subscribe(key, callback)</code></h3>
+<p>Registers a callback for the value at <code>key</code> and matching descendant changes.</p>
+<pre><code class="language-js">const subscription = db.subscribe(&quot;users/alice&quot;, value =&gt; {
+  console.log(&quot;Alice changed:&quot;, value);
+});
+</code></pre>
+<p>The callback receives the current value immediately and is called again for
+updates to that path or one of its descendants.</p>
+<p>Returns:</p>
+<pre><code class="language-js">{
+  id: &quot;sub-1&quot;,
+  unsubscribe: () =&gt; Promise
+}
+</code></pre>
+<p>Stop receiving updates with:</p>
+<pre><code class="language-js">await subscription.unsubscribe();
+</code></pre>
+<h3><code>unsubscribe(id, key?)</code></h3>
+<p>Stops a subscription by ID. <code>key</code> is optional because the client tracks the
+subscription internally.</p>
+<pre><code class="language-js">await db.unsubscribe(subscription.id);
+</code></pre>
+<h3><code>addEventListener(name, callback)</code></h3>
+<p>Registers a client event listener. The currently supported event is <code>error</code>.</p>
+<pre><code class="language-js">db.addEventListener(&quot;error&quot;, detail =&gt; {
+  console.error(detail.error);
+});
+</code></pre>
+<h3><code>close()</code></h3>
+<p>Closes the WebSocket connection.</p>
+<pre><code class="language-js">db.close();
+</code></pre>
+<h2>Error handling</h2>
+<p>Database and connection errors reject the relevant Promise. Server errors also
+emit an <code>error</code> event containing a message object with <code>type</code>, <code>error</code>, <code>action</code>,
+and <code>key</code> fields when provided.</p>
+
+  </main>
+</body>
+</html>

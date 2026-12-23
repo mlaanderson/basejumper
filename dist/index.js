@@ -1,0 +1,62 @@
+import { SqliteStorage } from "./storage/sqlitestorage.js";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { BaseJumper } from "./basejumper.js";
+import { FileStorage } from "./storage/filestorage.js";
+export { BaseJumper, FileStorage, SqliteStorage };
+export default function ServeData(web_path, local_path) {
+    const dataServer = new BaseJumper(local_path, new SqliteStorage(path.join(local_path, ".data.sqlite")));
+    return {
+        router: dataServer.router,
+        web_socket: dataServer.incomingMessage.bind(dataServer),
+        shutdown: dataServer.shutdown.bind(dataServer),
+    };
+}
+if (import.meta.main) {
+    async function main() {
+        const { values } = parseArgs({
+            options: {
+                "create": { type: "string" },
+                password: { type: "string" },
+            }
+        });
+        if (values["create"] !== undefined) {
+            const username = values["create"];
+            const password = values.password ?? process.env.BASEJUMPER_ADMIN_PASSWORD;
+            if (!password) {
+                throw new Error("Provide the password with --password or BASEJUMPER_ADMIN_PASSWORD");
+            }
+            const storage = new SqliteStorage(path.resolve(".data.sqlite"));
+            try {
+                const user = await storage.createUser(username, password, true);
+                if (!user)
+                    throw new Error(`User "${username}" already exists`);
+            }
+            finally {
+                storage.close();
+            }
+            console.log(`Created admin user "${username}".`);
+            return;
+        }
+        if (values.password !== undefined) {
+            throw new Error("--password requires --create");
+        }
+        let config = {
+            port: 8080,
+            web_sockets: true,
+            standalone: {
+                local_path: ".",
+                web_path: "/"
+            }
+        };
+        let { Server } = (await import("express-httpd"));
+        let server = new Server(config);
+        await server.listen();
+        console.log(`Server is running on port ${config.port}`);
+    }
+    main().catch((err) => {
+        console.error(err);
+        process.exit(1);
+    });
+}
+//# sourceMappingURL=index.js.map
