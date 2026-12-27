@@ -290,4 +290,6 @@ export class FileStorage implements DataStorage {
         this.writeQueue = operation;
         await operation;
     }
+
+    close(): void {}
 }
