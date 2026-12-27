@@ -5,7 +5,7 @@ import { BaseJumper } from "./basejumper.js";
 import { FileStorage } from "./storage/filestorage.js";
 export { BaseJumper, FileStorage, SqliteStorage };
 export default function ServeData(web_path, local_path) {
-    const dataServer = new BaseJumper(local_path, new SqliteStorage(path.join(local_path, ".data.sqlite")));
+    const dataServer = new BaseJumper(local_path, new FileStorage(path.join(local_path, ".data.json")));
     return {
         router: dataServer.router,
         web_socket: dataServer.incomingMessage.bind(dataServer),
@@ -26,7 +26,7 @@ if (import.meta.main) {
             if (!password) {
                 throw new Error("Provide the password with --password or BASEJUMPER_ADMIN_PASSWORD");
             }
-            const storage = new SqliteStorage(path.resolve(".data.sqlite"));
+            const storage = new FileStorage(path.resolve(".data.json"));
             try {
                 const user = await storage.createUser(username, password, true);
                 if (!user)
@@ -42,7 +42,7 @@ if (import.meta.main) {
             throw new Error("--password requires --create");
         }
         let config = {
-            port: 8080,
+            port: 80,
             web_sockets: true,
             standalone: {
                 local_path: ".",

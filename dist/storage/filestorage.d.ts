@@ -20,5 +20,6 @@ export declare class FileStorage implements DataStorage {
     createUser(username: string, password: string, admin?: boolean): Promise<AuthenticatedUser | null>;
     setItem(key: string, value: DataType): Promise<void>;
     removeItem(key: string): Promise<void>;
+    close(): void;
 }
 //# sourceMappingURL=filestorage.d.ts.map

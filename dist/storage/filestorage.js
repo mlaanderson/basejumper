@@ -258,5 +258,6 @@ export class FileStorage {
         this.writeQueue = operation;
         await operation;
     }
+    close() { }
 }
 //# sourceMappingURL=filestorage.js.map

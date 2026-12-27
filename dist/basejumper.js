@@ -1,5 +1,8 @@
 import express from "express";
 import path from "node:path";
+/**
+ * Server-side WebSocket service for JSON storage, authentication, and subscriptions.
+ */
 export class BaseJumper {
     #localPath;
     #router;
@@ -7,15 +10,29 @@ export class BaseJumper {
     #subscriptions = new Map();
     #authenticatedUsers = new Map();
     #protectedSection = "#security";
+    /**
+     * Creates a service and an Express router for the browser client assets.
+     * @param localPath Directory containing the `public` client files.
+     * @param storage Storage provider used for data and authentication.
+     */
     constructor(localPath, storage) {
         this.#localPath = localPath;
         this.#router = express.Router();
         this.#storage = storage;
         this.#router.use(express.static(path.join(this.#localPath, "public")));
     }
+    /**
+     * Express router that serves the public client files.
+     */
     get router() {
         return this.#router;
     }
+    /**
+     * Converts slash, dot, and bracket-index paths into the internal dot format.
+     * Empty paths and `/` represent the root.
+     * @param key Client-supplied storage path.
+     * @returns Normalized path.
+     */
     #normalizeKey(key) {
         if (!key || key === "/")
             return "";
@@ -25,23 +42,49 @@ export class BaseJumper {
             .replace(/\[(\d+)\]/g, ".$1")
             .replace(/^\.+/, "");
     }
+    /**
+     * Checks whether a path targets the reserved top-level security section.
+     * @param key Storage path to check.
+     * @returns Whether the path is `#security` or one of its descendants.
+     */
     #isProtectedKey(key) {
         const normalized = this.#normalizeKey(key);
         return normalized === this.#protectedSection
             || normalized.startsWith(`${this.#protectedSection}.`);
     }
+    /**
+     * Checks whether a path resolves to the root document.
+     * @param key Storage path to check.
+     * @returns Whether the normalized path is empty.
+     */
     #isRootKey(key) {
         return this.#normalizeKey(key) === "";
     }
+    /**
+     * Creates the standard error used for protected-section access attempts.
+     * @returns Access-denied error.
+     */
     #protectedKeyError() {
         return new Error(`Access to protected "${this.#protectedSection}" section is forbidden`);
     }
+    /**
+     * Gets the user authenticated on a socket or rejects the operation.
+     * @param socket WebSocket whose authentication state is checked.
+     * @returns Authenticated user for the connection.
+     * @throws Error when the socket has no authenticated user.
+     */
     #requireAuthenticated(socket) {
         const user = this.#authenticatedUsers.get(socket);
         if (!user)
             throw new Error("Login required");
         return user;
     }
+    /**
+     * Removes the protected section from an object returned for a root read.
+     * Non-object values are returned unchanged.
+     * @param value Value returned by the storage provider.
+     * @returns Value safe to send to a client.
+     */
     #redactSecurity(value) {
         if (typeof value !== "object" || value === null || Array.isArray(value))
             return value;
@@ -49,11 +92,24 @@ export class BaseJumper {
         delete redacted[this.#protectedSection];
         return redacted;
     }
+    /**
+     * Sends a JSON-encoded response only while the socket is open.
+     * @param socket Destination WebSocket.
+     * @param message Response payload.
+     */
     #send(socket, message) {
         if (socket.readyState === socket.OPEN) {
             socket.send(JSON.stringify(message));
         }
     }
+    /**
+     * Checks whether a changed path overlaps a subscription path.
+     * Parent and descendant paths both match so subscribers receive changes
+     * affecting the value they observe.
+     * @param subscriptionKey Path being observed.
+     * @param changedKey Path that changed.
+     * @returns Whether the paths are equal or one is an ancestor of the other.
+     */
     #matches(subscriptionKey, changedKey) {
         const subscribed = this.#normalizeKey(subscriptionKey);
         const changed = this.#normalizeKey(changedKey);
@@ -64,6 +120,12 @@ export class BaseJumper {
             || changed.startsWith(`${subscribed}.`)
             || subscribed.startsWith(`${changed}.`);
     }
+    /**
+     * Refreshes subscriptions whose paths overlap a changed path.
+     * Root subscription values have the protected section redacted.
+     * @param changedKey Path that was written or removed.
+     * @returns Resolves after matching subscriptions have been notified.
+     */
     async #notifySubscribers(changedKey) {
         for (const [socket, subscriptions] of this.#subscriptions) {
             for (const [subscriptionId, subscribedKey] of subscriptions) {
@@ -83,6 +145,13 @@ export class BaseJumper {
             }
         }
     }
+    /**
+     * Registers a WebSocket connection to receive database requests.
+     * Each connection maintains its own authentication state and subscriptions.
+     * @param socket WebSocket accepted by the HTTP server.
+     * @param request HTTP upgrade request associated with the WebSocket.
+     * @returns Resolves after the socket handlers are registered.
+     */
     async incomingMessage(socket, request) {
         void request;
         const subscriptions = new Map();
@@ -99,6 +168,32 @@ export class BaseJumper {
             this.#authenticatedUsers.delete(socket);
         });
     }
+    /**
+     * Parses and dispatches one client request.
+     * @remarks
+     * Supported actions and aliases:
+     * - `login`: authenticates with `username` and `password`.
+     * - `changePassword`: changes the authenticated user's password using
+     *   `currentPassword` and `newPassword`.
+     * - `createUser`: creates a user with `username`, `password`, and optional
+     *   `admin`; requires an authenticated admin.
+     * - `logout`: clears this connection's authentication and subscriptions.
+     * - `subscribe`, `register`, `on`, `listen`, `watch`: subscribes to a key;
+     *   requires authentication.
+     * - `unsubscribe`, `unregister`, `off`, `unwatch`: removes a subscription.
+     * - `get`, `read`, `value`: reads a key; requires authentication.
+     * - `set`, `write`, `put`, `update`: writes a key; requires authentication,
+     *   and replacing the root requires an admin.
+     * - `remove`, `delete`, `clear`: removes a key; requires authentication,
+     *   and clearing the root requires an admin.
+     *
+     * Every action is case-insensitive. The protected `#security` section
+     * cannot be accessed by these data actions. Responses are sent on the
+     * socket as acknowledgements, values, or errors.
+     * @param socket WebSocket that sent the request.
+     * @param subscriptions Subscriptions associated with this connection.
+     * @param raw Raw WebSocket message payload.
+     */
     async #handleSocketMessage(socket, subscriptions, raw) {
         let message;
         try {
@@ -261,6 +356,10 @@ export class BaseJumper {
             });
         }
     }
+    /**
+     * Closes all connected WebSockets and clears their authentication state.
+     * @returns Resolves after connected sockets have been asked to close.
+     */
     async shutdown() {
         for (const socket of this.#subscriptions.keys()) {
             socket.close();
