@@ -1,12 +1,19 @@
 import type http from "node:http";
 import express from "express";
-import type { DataStorage } from "./storage/storage.d.ts";
+import type { AuthenticatedUser, DataStorage } from "./storage/storage.d.ts";
 import type { WebSocket } from "ws";
 /**
  * Server-side WebSocket service for JSON storage, authentication, and subscriptions.
  */
 export declare class BaseJumper {
     #private;
+    private static isObject;
+    private static derivePasswordHash;
+    private securityRoot;
+    private authenticateUser;
+    private changeUserPassword;
+    private createUser;
+    static createUser(storage: DataStorage, username: string, password: string, admin?: boolean): Promise<AuthenticatedUser | null>;
     /**
      * Creates a service and an Express router for the browser client assets.
      * @param localPath Directory containing the `public` client files.

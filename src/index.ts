@@ -8,7 +8,7 @@ import { FileStorage } from "./storage/filestorage.js";
 export { BaseJumper, FileStorage, SqliteStorage }
 
 export default function ServeData(web_path: string, local_path: string) {
-    const dataServer = new BaseJumper(local_path, new FileStorage(path.join(local_path, ".data.json")));
+    const dataServer = new BaseJumper(local_path, new SqliteStorage(path.join(local_path, ".data.sqlite")));
 
     return {
         router: dataServer.router,
@@ -35,9 +35,9 @@ if (import.meta.main) {
                 );
             }
 
-            const storage = new FileStorage(path.resolve(".data.json"));
+            const storage = new SqliteStorage(path.resolve(".data.sqlite"));
             try {
-                const user = await storage.createUser(username, password, true);
+                const user = await BaseJumper.createUser(storage, username, password, true);
                 if (!user) throw new Error(`User "${username}" already exists`);
             } finally {
                 storage.close();

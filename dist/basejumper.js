@@ -1,3 +1,4 @@
+import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import express from "express";
 import path from "node:path";
 /**
@@ -10,6 +11,88 @@ export class BaseJumper {
     #subscriptions = new Map();
     #authenticatedUsers = new Map();
     #protectedSection = "#security";
+    static isObject(value) {
+        return typeof value === "object" && value !== null && !Array.isArray(value);
+    }
+    static derivePasswordHash(password, salt) {
+        return new Promise((resolve, reject) => {
+            scrypt(password, Buffer.from(salt, "hex"), 64, (error, key) => {
+                if (error)
+                    reject(error);
+                else
+                    resolve(key);
+            });
+        });
+    }
+    async securityRoot() {
+        const root = await this.#storage.getItem(this.#protectedSection);
+        if (!BaseJumper.isObject(root))
+            return {};
+        return root;
+    }
+    async authenticateUser(username, password) {
+        const security = await this.securityRoot();
+        if (!BaseJumper.isObject(security) || !Array.isArray(security.users))
+            return null;
+        const user = security.users.find(candidate => BaseJumper.isObject(candidate) && candidate.username === username);
+        if (!BaseJumper.isObject(user)
+            || typeof user.salt !== "string"
+            || typeof user.passwordHash !== "string"
+            || !/^(?:[\da-f]{2}){16,}$/i.test(user.salt)
+            || !/^[\da-f]{128}$/i.test(user.passwordHash))
+            return null;
+        const actual = await BaseJumper.derivePasswordHash(password, user.salt);
+        const expected = Buffer.from(user.passwordHash, "hex");
+        if (!timingSafeEqual(actual, expected))
+            return null;
+        return { username, admin: user.admin === true };
+    }
+    async changeUserPassword(username, currentPassword, newPassword) {
+        const security = await this.securityRoot();
+        if (!BaseJumper.isObject(security) || !Array.isArray(security.users))
+            return false;
+        const user = security.users.find(candidate => BaseJumper.isObject(candidate) && candidate.username === username);
+        if (!BaseJumper.isObject(user)
+            || typeof user.salt !== "string"
+            || typeof user.passwordHash !== "string")
+            return false;
+        const actual = await BaseJumper.derivePasswordHash(currentPassword, user.salt);
+        if (!timingSafeEqual(actual, Buffer.from(user.passwordHash, "hex")))
+            return false;
+        const salt = randomBytes(16).toString("hex");
+        user.salt = salt;
+        user.passwordHash = (await BaseJumper.derivePasswordHash(newPassword, salt)).toString("hex");
+        await this.#storage.setItem(this.#protectedSection, security);
+        return true;
+    }
+    async createUser(username, password, admin = false) {
+        const normalizedUsername = username.trim();
+        if (!normalizedUsername || !password)
+            throw new Error("Username and non-empty password are required");
+        let security = await this.securityRoot();
+        if (security === undefined)
+            security = {};
+        if (!BaseJumper.isObject(security))
+            throw new Error("Security section is invalid");
+        let users = security.users;
+        if (users === undefined)
+            users = [];
+        if (!Array.isArray(users))
+            throw new Error("Security users list is invalid");
+        if (users.some(candidate => BaseJumper.isObject(candidate) && candidate.username === normalizedUsername)) {
+            return null;
+        }
+        const salt = randomBytes(16).toString("hex");
+        const passwordHash = (await BaseJumper.derivePasswordHash(password, salt)).toString("hex");
+        users.push({ username: normalizedUsername, salt, passwordHash, admin });
+        security.users = users;
+        await this.#storage.setItem(this.#protectedSection, security);
+        return { username: normalizedUsername, admin };
+    }
+    static async createUser(storage, username, password, admin = false) {
+        const baseJumper = new BaseJumper(".", storage);
+        return baseJumper.createUser(username, password, admin);
+    }
     /**
      * Creates a service and an Express router for the browser client assets.
      * @param localPath Directory containing the `public` client files.
@@ -211,8 +294,10 @@ export class BaseJumper {
             return;
         }
         const action = (message.action ?? message.type ?? message.event ?? message.operation ?? "").toLowerCase();
-        const key = this.#normalizeKey(message.key ?? message.path ?? "");
+        const rawKey = message.key ?? (typeof message.path === "string" ? message.path : "");
+        const key = this.#normalizeKey(rawKey);
         const subscriptionId = message.id ?? key;
+        console.log(`Received action "${action}" for key "${key}" with subscription ID "${subscriptionId}"`);
         try {
             if (action === "login") {
                 this.#authenticatedUsers.delete(socket);
@@ -221,10 +306,7 @@ export class BaseJumper {
                     || typeof message.password !== "string") {
                     throw new Error("Username and password are required");
                 }
-                if (!this.#storage.authenticate) {
-                    throw new Error("Authentication is not supported by configured storage");
-                }
-                const user = await this.#storage.authenticate(message.username, message.password);
+                const user = await this.authenticateUser(message.username, message.password);
                 if (!user)
                     throw new Error("Invalid username or password");
                 this.#authenticatedUsers.set(socket, user);
@@ -242,10 +324,7 @@ export class BaseJumper {
                     || !message.newPassword) {
                     throw new Error("Current password and a non-empty new password are required");
                 }
-                if (!this.#storage.changePassword) {
-                    throw new Error("Password changes are not supported by configured storage");
-                }
-                const changed = await this.#storage.changePassword(user.username, message.currentPassword, message.newPassword);
+                const changed = await this.changeUserPassword(user.username, message.currentPassword, message.newPassword);
                 if (!changed)
                     throw new Error("Current password is incorrect");
                 this.#send(socket, {
@@ -264,10 +343,7 @@ export class BaseJumper {
                     || (message.admin !== undefined && typeof message.admin !== "boolean")) {
                     throw new Error("Username and non-empty password are required");
                 }
-                if (!this.#storage.createUser) {
-                    throw new Error("User creation is not supported by configured storage");
-                }
-                const createdUser = await this.#storage.createUser(message.username, message.password, message.admin ?? false);
+                const createdUser = await this.createUser(message.username, message.password, message.admin ?? false);
                 if (!createdUser)
                     throw new Error("Username already exists");
                 this.#send(socket, {
@@ -306,6 +382,11 @@ export class BaseJumper {
                 this.#requireAuthenticated(socket);
                 if (this.#isProtectedKey(key))
                     throw this.#protectedKeyError();
+                console.log(`Reading value for key "${key}" with subscription ID "${subscriptionId}"`);
+                const value = this.#isRootKey(key)
+                    ? this.#redactSecurity(await this.#storage.getItem(key))
+                    : await this.#storage.getItem(key);
+                console.log(`Read value for key "${key}":`, value);
                 this.#send(socket, {
                     type: "value",
                     event: "value",
@@ -324,18 +405,92 @@ export class BaseJumper {
                 if (this.#isRootKey(key) && !user.admin) {
                     throw new Error("Only admins may replace the root data");
                 }
-                await this.#storage.setItem(key, message.value);
+                if (this.#isRootKey(key)) {
+                    const current = await this.#storage.getItem("");
+                    const security = BaseJumper.isObject(current)
+                        ? current[this.#protectedSection]
+                        : undefined;
+                    const replacement = BaseJumper.isObject(message.value)
+                        ? message.value
+                        : {};
+                    if (security !== undefined)
+                        replacement[this.#protectedSection] = security;
+                    await this.#storage.setItem("", replacement);
+                }
+                else {
+                    await this.#storage.setItem(key, message.value);
+                }
                 await this.#notifySubscribers(key);
                 this.#send(socket, { type: "ack", action: "set", id: subscriptionId, key, value: message.value });
             }
             else if (["remove", "delete", "clear"].includes(action)) {
                 const user = this.#requireAuthenticated(socket);
+                const bulkPaths = message.paths
+                    ?? (Array.isArray(message.path) ? message.path : undefined);
+                if (bulkPaths !== undefined) {
+                    if (!Array.isArray(bulkPaths)
+                        || bulkPaths.some(bulkPath => typeof bulkPath !== "string")) {
+                        throw new Error("Paths must be a list of strings");
+                    }
+                    const deleteKeys = [...new Set(bulkPaths.map(bulkPath => this.#normalizeKey(bulkPath)))];
+                    for (const deleteKey of deleteKeys) {
+                        if (this.#isProtectedKey(deleteKey))
+                            throw this.#protectedKeyError();
+                        if (this.#isRootKey(deleteKey) && !user.admin) {
+                            throw new Error("Only admins may clear the root data");
+                        }
+                    }
+                    if (deleteKeys.some(deleteKey => this.#isRootKey(deleteKey))) {
+                        const current = await this.#storage.getItem("");
+                        const security = BaseJumper.isObject(current)
+                            ? current[this.#protectedSection]
+                            : undefined;
+                        await this.#storage.setItem("", security === undefined
+                            ? {}
+                            : { [this.#protectedSection]: security });
+                        const remaining = deleteKeys.filter(deleteKey => !this.#isRootKey(deleteKey));
+                        if (remaining.length > 0) {
+                            if (this.#storage.removeItems)
+                                await this.#storage.removeItems(remaining);
+                            else
+                                for (const deleteKey of remaining)
+                                    await this.#storage.removeItem(deleteKey);
+                        }
+                    }
+                    else if (this.#storage.removeItems) {
+                        await this.#storage.removeItems(deleteKeys);
+                    }
+                    else {
+                        for (const deleteKey of deleteKeys)
+                            await this.#storage.removeItem(deleteKey);
+                    }
+                    for (const deleteKey of deleteKeys)
+                        await this.#notifySubscribers(deleteKey);
+                    this.#send(socket, {
+                        type: "ack",
+                        action: "remove",
+                        id: subscriptionId,
+                        paths: deleteKeys,
+                    });
+                    return;
+                }
                 if (this.#isProtectedKey(key))
                     throw this.#protectedKeyError();
                 if (this.#isRootKey(key) && !user.admin) {
                     throw new Error("Only admins may clear the root data");
                 }
-                await this.#storage.removeItem(key);
+                if (this.#isRootKey(key)) {
+                    const current = await this.#storage.getItem("");
+                    const security = BaseJumper.isObject(current)
+                        ? current[this.#protectedSection]
+                        : undefined;
+                    await this.#storage.setItem("", security === undefined
+                        ? {}
+                        : { [this.#protectedSection]: security });
+                }
+                else {
+                    await this.#storage.removeItem(key);
+                }
                 await this.#notifySubscribers(key);
                 this.#send(socket, { type: "ack", action: "remove", id: subscriptionId, key });
             }
