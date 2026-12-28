@@ -1,7 +1,7 @@
 /**
  * Browser WebSocket client for the BaseJumper database service.
  */
-export default class BaseJumper {
+export class BaseJumperClient {
     /**
      * @param {string} [url] WebSocket URL. Defaults to the current host using
      * ws:// or wss:// according to the page protocol.
@@ -36,7 +36,7 @@ export default class BaseJumper {
 
     /**
      * Opens the WebSocket connection.
-     * @returns {Promise<BaseJumper>} Resolves with this client once connected.
+     * @returns {Promise<BaseJumperClient>} Resolves with this client once connected.
      * @rejects {Error} When the WebSocket connection fails.
      */
     connect() {
@@ -112,7 +112,7 @@ export default class BaseJumper {
      * Registers a client event listener.
      * @param {"error"} name Event name.
      * @param {(detail: object) => void} callback Listener for event details.
-     * @returns {BaseJumper} This client.
+     * @returns {BaseJumperClient} This client.
      */
     addEventListener(name, callback) {
         if (!this.dispatchTarget) {

@@ -82,8 +82,8 @@ const html = `<!doctype html>
     th { background: var(--code); }
   </style>
   <script type="module">
-    import BaseJumper from '/basejumper.js';
-    window.BaseJumper = BaseJumper;
+    import { BaseJumperClient } from '/basejumper.js';
+    window.BaseJumperClient = BaseJumperClient;
   </script>
 </head>
 <body>

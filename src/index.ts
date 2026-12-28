@@ -4,8 +4,9 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { BaseJumper } from "./basejumper.js";
 import { FileStorage } from "./storage/filestorage.js";
+import { BaseJumperClient } from "./node-basejumper.js";
 
-export { BaseJumper, FileStorage, SqliteStorage }
+export { BaseJumper, FileStorage, SqliteStorage, BaseJumperClient }
 
 export default function ServeData(web_path: string, local_path: string) {
     const dataServer = new BaseJumper(local_path, new SqliteStorage(path.join(local_path, ".data.sqlite")));

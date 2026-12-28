@@ -72,27 +72,115 @@
     th { background: var(--code); }
   </style>
   <script type="module">
-    import BaseJumper from '/basejumper.js';
-    window.BaseJumper = BaseJumper;
+    import { BaseJumperClient } from '/basejumper.js';
+    window.BaseJumperClient = BaseJumperClient;
   </script>
 </head>
 <body>
   <main>
 <h1>BaseJumper</h1>
-<p>BaseJumper is a WebSocket-backed JSON database service for browsers.</p>
+<p>BaseJumper is a WebSocket-backed JSON database service for browsers and NodeJS.</p>
 <h2>Browser module</h2>
 <p>Load the client as an ES module:</p>
 <pre><code class="language-html">&lt;script type=&quot;module&quot;&gt;
-import BaseJumper from &quot;/basejumper.js&quot;;
+import { BaseJumperClient } from &quot;/basejumper.js&quot;;
 
-const db = new BaseJumper();
+const db = new BaseJumperClient();
 await db.connect();
 &lt;/script&gt;
 </code></pre>
-<p><code>BaseJumper</code> accepts an optional WebSocket URL. If omitted, it derives <code>ws://</code> or
+<p><code>BaseJumperClient</code> accepts an optional WebSocket URL. If omitted, it derives <code>ws://</code> or
 <code>wss://</code> from <code>window.location.host</code> and the current page protocol.</p>
-<pre><code class="language-js">const db = new BaseJumper(&quot;ws://localhost:8080&quot;);
+<pre><code class="language-js">const db = new BaseJumperClient(&quot;ws://localhost:8080&quot;);
 </code></pre>
+<h2>Node.js module</h2>
+<p><code>node-basejumper</code> is the TypeScript Node.js client. It mirrors the browser
+client API and uses the <code>ws</code> package for WebSocket connections.</p>
+<p>The package entry point exports <code>NodeBaseJumper</code> as a named export. Its default
+URL is <code>ws://localhost</code> when <code>url</code> is omitted.</p>
+<pre><code class="language-js">import { BaseJumperClient } from &quot;./dist/index.js&quot;;
+
+const db = new BaseJumperClient(&quot;ws://localhost&quot;);
+await db.connect();
+await db.login(&quot;michael&quot;, password);
+
+const profile = await db.get(&quot;users/alice&quot;);
+await db.set(&quot;users/alice/status&quot;, &quot;active&quot;);
+
+const subscription = db.subscribe(&quot;users/alice&quot;, value =&gt; {
+  console.log(value);
+});
+
+await subscription.unsubscribe();
+db.close();
+</code></pre>
+<p>You can also import the client directly from <code>dist/node-basejumper.js</code>:</p>
+<pre><code class="language-js">import { BaseJumperClient } from &quot;./dist/node-basejumper.js&quot;;
+</code></pre>
+<h2>Client API</h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>new BaseJumperClient(url?)</code></td>
+<td>Creates a client; defaults to <code>ws://localhost</code> for Node.js, on the browser it defaults to building the <code>url</code> from the current connection.</td>
+</tr>
+<tr>
+<td><code>connect()</code></td>
+<td>Opens the WebSocket connection and resolves with the client. Called automatically if the connection is not active.</td>
+</tr>
+<tr>
+<td><code>login(username, password)</code></td>
+<td>Authenticates the connection.</td>
+</tr>
+<tr>
+<td><code>logout()</code></td>
+<td>Logs out and clears client subscriptions.</td>
+</tr>
+<tr>
+<td><code>changePassword(currentPassword, newPassword)</code></td>
+<td>Changes the authenticated user&#39;s password.</td>
+</tr>
+<tr>
+<td><code>createUser(username, password, admin?)</code></td>
+<td>Creates a user; requires an authenticated admin.</td>
+</tr>
+<tr>
+<td><code>get(key)</code></td>
+<td>Reads a value at a database path.</td>
+</tr>
+<tr>
+<td><code>set(key, value)</code></td>
+<td>Writes a JSON-compatible value at a database path.</td>
+</tr>
+<tr>
+<td><code>remove(key)</code></td>
+<td>Removes a value at a database path.</td>
+</tr>
+<tr>
+<td><code>subscribe(key, callback)</code></td>
+<td>Subscribes to a path and descendant changes; returns <code>{ id, unsubscribe }</code>.</td>
+</tr>
+<tr>
+<td><code>unsubscribe(id, key?)</code></td>
+<td>Stops a subscription.</td>
+</tr>
+<tr>
+<td><code>addEventListener(&quot;error&quot;, callback)</code></td>
+<td>Registers a listener for server error messages.</td>
+</tr>
+<tr>
+<td><code>close()</code></td>
+<td>Closes the WebSocket connection.</td>
+</tr>
+</tbody></table>
+<p>Commands queue while connecting and operations are rejected if the connection
+closes. Use <code>wss://</code> URLs and appropriate TLS configuration for production
+connections.</p>
 <h2>Paths</h2>
 <p>Database paths identify a location in the JSON document. They may use:</p>
 <ul>
@@ -122,7 +210,7 @@ import { BaseJumper } from &quot;./dist/index.js&quot;;
 const storage = new SqliteStorage(&quot;./data/basejumper.sqlite&quot;);
 const database = new BaseJumper(&quot;.&quot;, storage);
 </code></pre>
-<p>The SQLite provider implements the same storage and authentication behavior as
+<p>The SQLite provider implements the same storage behavior as
 <code>FileStorage</code>. Call <code>storage.close()</code> when shutting down the application.</p>
 <h2>Server startup</h2>
 <p>Run the standalone server with the default command:</p>
@@ -163,8 +251,8 @@ provider. Its <code>router</code> serves <code>public/</code> from <code>localPa
 The static <code>BaseJumper.createUser(storage, username, password, admin?)</code> helper
 creates a user directly in a storage provider.</p>
 <h2>API</h2>
-<h3><code>new BaseJumper(url?)</code></h3>
-<p>Creates a browser client.</p>
+<h3><code>new BaseJumperClient(url?)</code></h3>
+<p>Creates a browser or Node.js client.</p>
 <table>
 <thead>
 <tr>
