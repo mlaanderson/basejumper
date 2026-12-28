@@ -64,22 +64,59 @@ The SQLite provider implements the same storage and authentication behavior as
 
 ## Server startup
 
-Run the server with the default command:
+Run the standalone server with the default command:
 
 ```sh
 npm start
 ```
 
-To create an admin user in the server's `.data.sqlite` database and exit,
-provide a username and password:
+The standalone entry point starts `express-httpd` on port 80 and serves the
+application from the current directory.
+
+To create an admin user in `.data.sqlite` and exit, provide a username with
+`--create` and a password:
 
 ```sh
 npm run build
-npm run create-user -- admin@example.org --password "<password>"
+npm start -- --create admin@example.org --password "<password>"
 ```
 
 Alternatively, set `BASEJUMPER_ADMIN_PASSWORD` instead of passing the password
 as a command-line argument. The command fails if that username already exists.
+
+```sh
+BASEJUMPER_ADMIN_PASSWORD="<password>" npm start -- --create admin@example.org
+```
+
+`--password` without `--create` is rejected.
+
+### Embedding in an Express application
+
+The package entry point exports `BaseJumper`, `FileStorage`, `SqliteStorage`,
+and a default `ServeData(web_path, local_path)` helper. `ServeData` creates a
+SQLite-backed server in `local_path`, returning its Express router,
+WebSocket handler, and shutdown function:
+
+```js
+import ServeData, {
+  BaseJumper,
+  FileStorage,
+  SqliteStorage,
+} from "./dist/index.js";
+
+const dataServer = ServeData("/", "./");
+// dataServer.router
+// dataServer.web_socket
+// dataServer.shutdown()
+```
+
+`ServeData` currently uses `.data.sqlite` under `local_path` for storage.
+
+For direct control, construct `BaseJumper(localPath, storage)` with a storage
+provider. Its `router` serves `public/` from `localPath`, and
+`incomingMessage(socket, request)` attaches the WebSocket protocol handler.
+The static `BaseJumper.createUser(storage, username, password, admin?)` helper
+creates a user directly in a storage provider.
 
 ## API
 
@@ -183,6 +220,10 @@ await db.remove("users/alice/preferences/theme");
 
 Returns `Promise<unknown>` after the server acknowledges the operation.
 
+The server WebSocket protocol also supports a bulk remove message with
+`action: "remove"` and a `paths` array. `#security` paths cannot be removed,
+and clearing the root requires an admin.
+
 ### `subscribe(key, callback)`
 
 Registers a callback for the value at `key` and matching descendant changes.
@@ -243,3 +284,8 @@ db.close();
 Database and connection errors reject the relevant Promise. Server errors also
 emit an `error` event containing a message object with `type`, `error`, `action`,
 and `key` fields when provided.
+
+The WebSocket protocol accepts case-insensitive actions and aliases in
+addition to the browser client's names. Data actions include `read`/`get`/
+`value`, `write`/`set`/`put`/`update`, `remove`/`delete`/`clear`, and
+subscribe aliases such as `register`, `on`, `listen`, and `watch`.

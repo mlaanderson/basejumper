@@ -125,16 +125,43 @@ const database = new BaseJumper(&quot;.&quot;, storage);
 <p>The SQLite provider implements the same storage and authentication behavior as
 <code>FileStorage</code>. Call <code>storage.close()</code> when shutting down the application.</p>
 <h2>Server startup</h2>
-<p>Run the server with the default command:</p>
+<p>Run the standalone server with the default command:</p>
 <pre><code class="language-sh">npm start
 </code></pre>
-<p>To create an admin user in the server&#39;s <code>.data.sqlite</code> database and exit,
-provide a username and password:</p>
+<p>The standalone entry point starts <code>express-httpd</code> on port 80 and serves the
+application from the current directory.</p>
+<p>To create an admin user in <code>.data.sqlite</code> and exit, provide a username with
+<code>--create</code> and a password:</p>
 <pre><code class="language-sh">npm run build
-npm run create-user -- admin@example.org --password &quot;&lt;password&gt;&quot;
+npm start -- --create admin@example.org --password &quot;&lt;password&gt;&quot;
 </code></pre>
 <p>Alternatively, set <code>BASEJUMPER_ADMIN_PASSWORD</code> instead of passing the password
 as a command-line argument. The command fails if that username already exists.</p>
+<pre><code class="language-sh">BASEJUMPER_ADMIN_PASSWORD=&quot;&lt;password&gt;&quot; npm start -- --create admin@example.org
+</code></pre>
+<p><code>--password</code> without <code>--create</code> is rejected.</p>
+<h3>Embedding in an Express application</h3>
+<p>The package entry point exports <code>BaseJumper</code>, <code>FileStorage</code>, <code>SqliteStorage</code>,
+and a default <code>ServeData(web_path, local_path)</code> helper. <code>ServeData</code> creates a
+SQLite-backed server in <code>local_path</code>, returning its Express router,
+WebSocket handler, and shutdown function:</p>
+<pre><code class="language-js">import ServeData, {
+  BaseJumper,
+  FileStorage,
+  SqliteStorage,
+} from &quot;./dist/index.js&quot;;
+
+const dataServer = ServeData(&quot;/&quot;, &quot;./&quot;);
+// dataServer.router
+// dataServer.web_socket
+// dataServer.shutdown()
+</code></pre>
+<p><code>ServeData</code> currently uses <code>.data.sqlite</code> under <code>local_path</code> for storage.</p>
+<p>For direct control, construct <code>BaseJumper(localPath, storage)</code> with a storage
+provider. Its <code>router</code> serves <code>public/</code> from <code>localPath</code>, and
+<code>incomingMessage(socket, request)</code> attaches the WebSocket protocol handler.
+The static <code>BaseJumper.createUser(storage, username, password, admin?)</code> helper
+creates a user directly in a storage provider.</p>
 <h2>API</h2>
 <h3><code>new BaseJumper(url?)</code></h3>
 <p>Creates a browser client.</p>
@@ -205,6 +232,9 @@ await db.set(&quot;users/alice/preferences&quot;, {
 <pre><code class="language-js">await db.remove(&quot;users/alice/preferences/theme&quot;);
 </code></pre>
 <p>Returns <code>Promise&lt;unknown&gt;</code> after the server acknowledges the operation.</p>
+<p>The server WebSocket protocol also supports a bulk remove message with
+<code>action: &quot;remove&quot;</code> and a <code>paths</code> array. <code>#security</code> paths cannot be removed,
+and clearing the root requires an admin.</p>
 <h3><code>subscribe(key, callback)</code></h3>
 <p>Registers a callback for the value at <code>key</code> and matching descendant changes.</p>
 <pre><code class="language-js">const subscription = db.subscribe(&quot;users/alice&quot;, value =&gt; {
@@ -241,6 +271,10 @@ subscription internally.</p>
 <p>Database and connection errors reject the relevant Promise. Server errors also
 emit an <code>error</code> event containing a message object with <code>type</code>, <code>error</code>, <code>action</code>,
 and <code>key</code> fields when provided.</p>
+<p>The WebSocket protocol accepts case-insensitive actions and aliases in
+addition to the browser client&#39;s names. Data actions include <code>read</code>/<code>get</code>/
+<code>value</code>, <code>write</code>/<code>set</code>/<code>put</code>/<code>update</code>, <code>remove</code>/<code>delete</code>/<code>clear</code>, and
+subscribe aliases such as <code>register</code>, <code>on</code>, <code>listen</code>, and <code>watch</code>.</p>
 
   </main>
 </body>
