@@ -297,7 +297,6 @@ export class BaseJumper {
         const rawKey = message.key ?? (typeof message.path === "string" ? message.path : "");
         const key = this.#normalizeKey(rawKey);
         const subscriptionId = message.id ?? key;
-        console.log(`Received action "${action}" for key "${key}" with subscription ID "${subscriptionId}"`);
         try {
             if (action === "login") {
                 this.#authenticatedUsers.delete(socket);
