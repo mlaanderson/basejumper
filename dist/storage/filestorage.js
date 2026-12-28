@@ -2,7 +2,6 @@ import fs from "node:fs/promises";
 import path from "node:path";
 export class FileStorage {
     #storagePath;
-    #writeQueue = Promise.resolve();
     #loaded = false;
     #data = {};
     constructor(storagePath) {
@@ -31,6 +30,9 @@ export class FileStorage {
     }
     async getItem(key) {
         await this.#read();
+        if (key === "") {
+            return this.#data;
+        }
         const keys = key.split(".");
         let current = this.#data;
         for (const k of keys) {
@@ -43,13 +45,18 @@ export class FileStorage {
     }
     async setItem(key, value) {
         await this.#read();
+        if (key === "") {
+            this.#data = value;
+            await this.#write();
+            return;
+        }
         const keys = key.split(".");
         const lastKey = keys.pop();
         if (lastKey === undefined) {
             throw new Error("Invalid key");
         }
         let current = this.#data;
-        for (const k of keys.slice(0, -1)) {
+        for (const k of keys) {
             if (typeof current !== "object" || current === null) {
                 throw new Error("Invalid key");
             }

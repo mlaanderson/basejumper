@@ -1,4 +1,5 @@
 import WebSocket from "ws";
+import { randomUUID } from "node:crypto";
 /**
  * Node.js WebSocket client for the BaseJumper database service.
  */
@@ -8,7 +9,6 @@ class BaseJumperClient {
     #connection = null;
     #subscriptions = new Map();
     #pending = new Map();
-    #nextId = 1;
     #queue = [];
     #listeners = new Map();
     constructor(url = "ws://localhost") {
@@ -118,7 +118,7 @@ class BaseJumperClient {
         socket?.close();
     }
     #send(message, awaitResponse = true) {
-        const id = typeof message.id === "string" ? message.id : String(this.#nextId++);
+        const id = typeof message.id === "string" ? message.id : randomUUID();
         message.id = id;
         return new Promise((resolve, reject) => {
             if (awaitResponse)
@@ -188,7 +188,7 @@ class BaseJumperClient {
         if (typeof callback !== "function") {
             throw new TypeError("subscribe requires a callback");
         }
-        const id = `sub-${this.#nextId++}`;
+        const id = randomUUID();
         this.#subscriptions.set(id, callback);
         const normalizedKey = this.#normalizeKey(key);
         const operation = this.#send({ action: "subscribe", id, key: normalizedKey });
