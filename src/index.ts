@@ -5,11 +5,17 @@ import { parseArgs } from "node:util";
 import { BaseJumper } from "./basejumper.js";
 import { FileStorage } from "./storage/filestorage.js";
 import { BaseJumperClient } from "./node-basejumper.js";
+import type { DataStorage } from "./storage/storage.js";
 
 export { BaseJumper, FileStorage, SqliteStorage, BaseJumperClient }
 
+let serverStorage: DataStorage | undefined = undefined;
+
 export default function ServeData(web_path: string, local_path: string) {
-    const dataServer = new BaseJumper(local_path, new SqliteStorage(path.join(local_path, ".data.sqlite")));
+    if (!serverStorage) {
+        serverStorage = new SqliteStorage(path.join(local_path, ".data.sqlite"));
+    }
+    const dataServer = new BaseJumper(local_path, serverStorage);
 
     return {
         router: dataServer.router,
@@ -22,13 +28,25 @@ if (import.meta.main) {
     async function main() {
         const { values } = parseArgs({
             options: {
-                "create": { type: "string" },
+                create: { type: "string" },
                 password: { type: "string" },
+                sqlite: { type: "string" },
+                file: { type: "string" }
             }
         });
 
-        if (values["create"] !== undefined) {
-            const username = values["create"];
+        let storage: DataStorage;
+
+        if (values.file) {
+            storage = new FileStorage(path.resolve(values.file));
+        } else if (values.sqlite) {
+            storage = new SqliteStorage(path.resolve(values.sqlite));
+        } else {
+            storage = new SqliteStorage(path.resolve('.data.sqlite'));
+        }
+
+        if (values.create !== undefined) {
+            const username = values.create;
             const password = values.password ?? process.env.BASEJUMPER_ADMIN_PASSWORD;
             if (!password) {
                 throw new Error(
@@ -36,7 +54,6 @@ if (import.meta.main) {
                 );
             }
 
-            const storage = new SqliteStorage(path.resolve(".data.sqlite"));
             try {
                 const user = await BaseJumper.createUser(storage, username, password, true);
                 if (!user) throw new Error(`User "${username}" already exists`);
@@ -60,6 +77,7 @@ if (import.meta.main) {
         };
 
         let {Server} = (await import("express-httpd"));
+        serverStorage = storage;
 
         let server = new Server(config);
         await server.listen();

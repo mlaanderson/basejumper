@@ -4,7 +4,6 @@ import type { DataType, DataStorage } from "./storage.d.ts";
 
 export class FileStorage implements DataStorage {
     readonly #storagePath: string;
-    #writeQueue: Promise<void> = Promise.resolve();
     #loaded: boolean = false;
     #data: DataType = {};
 
@@ -35,6 +34,9 @@ export class FileStorage implements DataStorage {
 
     async getItem(key: string): Promise<DataType> {
         await this.#read();
+        if (key === "") {
+            return this.#data;
+        }
         const keys = key.split(".");
         let current: DataType = this.#data;
         for (const k of keys) {
@@ -48,13 +50,18 @@ export class FileStorage implements DataStorage {
 
     async setItem(key: string, value: DataType): Promise<void> {
         await this.#read();
+        if (key === "") {
+            this.#data = value;
+            await this.#write();
+            return;
+        }
         const keys = key.split(".");
         const lastKey = keys.pop();
         if (lastKey === undefined) {
             throw new Error("Invalid key");
         }
         let current: DataType = this.#data;
-        for (const k of keys.slice(0, -1)) {
+        for (const k of keys) {
             if (typeof current !== "object" || current === null) {
                 throw new Error("Invalid key");
             }

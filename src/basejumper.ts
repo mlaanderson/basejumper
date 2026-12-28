@@ -425,11 +425,7 @@ export class BaseJumper {
             } else if (["get", "read", "value"].includes(action)) {
                 this.#requireAuthenticated(socket);
                 if (this.#isProtectedKey(key)) throw this.#protectedKeyError();
-                console.log(`Reading value for key "${key}" with subscription ID "${subscriptionId}"`);
-                const value = this.#isRootKey(key)
-                    ? this.#redactSecurity(await this.#storage.getItem(key))
-                    : await this.#storage.getItem(key);
-                console.log(`Read value for key "${key}":`, value);
+
                 this.#send(socket, {
                     type: "value",
                     event: "value",

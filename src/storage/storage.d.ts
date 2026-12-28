@@ -45,5 +45,14 @@ export interface DataStorage {
      */
     removeItem(key: string): Promise<void>;
 
-    removeItems?(keys: string[]): Promise<void>;
+    /**
+     * Removes values at the list of paths
+     * @param keys List of paths to remove
+     */
+    removeItems(keys: string[]): Promise<void>;
+
+    /**
+     * Closes the underlying storage
+     */
+    close(): void;
 }

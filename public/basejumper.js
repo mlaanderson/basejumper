@@ -11,13 +11,11 @@ export class BaseJumperClient {
         this.socket = null;
         this.#subscriptions = new Map();
         this.#pending = new Map();
-        this.#nextId = 1;
         this.#queue = [];
     }
 
     #subscriptions;
     #pending;
-    #nextId;
     #queue;
 
     #defaultUrl() {
@@ -132,7 +130,7 @@ export class BaseJumperClient {
     }
 
     #send(message, awaitResponse = true) {
-        const id = message.id ?? String(this.#nextId++);
+        const id = message.id ?? crypto.randomUUID();
         message.id = id;
 
         return new Promise((resolve, reject) => {
@@ -259,7 +257,7 @@ export class BaseJumperClient {
             throw new TypeError("subscribe requires a callback");
         }
 
-        const id = `sub-${this.#nextId++}`;
+        const id = crypto.randomUUID();
         this.#subscriptions.set(id, callback);
         const normalizedKey = this.#normalizeKey(key);
 

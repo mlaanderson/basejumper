@@ -1,4 +1,5 @@
 import WebSocket from "ws";
+import { randomUUID } from "node:crypto";
 import type { AuthenticatedUser, DataType } from "./storage/storage.d.ts";
 
 type PendingRequest = {
@@ -29,7 +30,6 @@ class BaseJumperClient {
     #connection: Promise<this> | null = null;
     #subscriptions = new Map<string, (value: unknown) => void>();
     #pending = new Map<string, PendingRequest>();
-    #nextId = 1;
     #queue: string[] = [];
     #listeners = new Map<string, Set<(detail: unknown) => void>>();
 
@@ -148,7 +148,7 @@ class BaseJumperClient {
     }
 
     #send(message: Record<string, unknown>, awaitResponse = true): Promise<unknown> {
-        const id = typeof message.id === "string" ? message.id : String(this.#nextId++);
+        const id = typeof message.id === "string" ? message.id : randomUUID();
         message.id = id;
 
         return new Promise((resolve, reject) => {
@@ -224,7 +224,7 @@ class BaseJumperClient {
             throw new TypeError("subscribe requires a callback");
         }
 
-        const id = `sub-${this.#nextId++}`;
+        const id = randomUUID();
         this.#subscriptions.set(id, callback);
         const normalizedKey = this.#normalizeKey(key);
 
